@@ -14,7 +14,7 @@ struct SidebarView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField(store.searchContent ? LocalizedStringKey("Search in URLs, headers, bodies, scripts") : LocalizedStringKey("Search by name"), text: $store.query).textFieldStyle(.plain).focused($focused)
-                    .onSubmit { store.jump(1); focused = true }          // Enter → next match
+                    .onSubmit { store.jump(NSEvent.modifierFlags.contains(.shift) ? -1 : 1); focused = true }          // Enter → next match, Shift+Enter → previous
                 if !store.query.isEmpty {
                     Text(store.counter).font(.caption.monospacedDigit()).foregroundStyle(store.matches.isEmpty ? Color.red : Color.secondary)
                     Button { store.jump(-1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(store.matches.isEmpty)
@@ -125,6 +125,7 @@ struct NodeRow: View {
         .background(sel ? Color.accentColor : (hit ? Color.yellow.opacity(0.22) : Color.clear))
         .contentShape(Rectangle())
         .onTapGesture { if store.editingID != node.id { store.click(node, rows: flat) } }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if node.children != nil, store.editingID == nil { store.toggle(node) } })      // double click on a folder opens / closes it
         .overlay(alignment: .top) { if store.dropHint == DropHint(id: node.id, pos: .before) { Rectangle().fill(Color.accentColor).frame(height: 2) } }
         .overlay(alignment: .bottom) { if store.dropHint == DropHint(id: node.id, pos: .after) { Rectangle().fill(Color.accentColor).frame(height: 2) } }
         .overlay { if store.dropHint == DropHint(id: node.id, pos: .inside) { RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor, lineWidth: 2) } }

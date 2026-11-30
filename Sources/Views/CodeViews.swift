@@ -303,7 +303,7 @@ struct FindBar: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Find in text", text: $q).textFieldStyle(.plain).focused(focus)
-                .onSubmit { step(1); focus.wrappedValue = true }
+                .onSubmit { step(NSEvent.modifierFlags.contains(.shift) ? -1 : 1); focus.wrappedValue = true }       // Enter → next hit, Shift+Enter → previous
             if !q.isEmpty {
                 Text(count == 0 ? "0" : "\(idx + 1)/\(count)").font(.caption.monospacedDigit()).foregroundStyle(count == 0 ? Color.red : Color.secondary)
                 Button { step(-1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(count == 0)
