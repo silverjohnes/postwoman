@@ -252,7 +252,7 @@ struct CurlPanel: View {
             HStack {
                 Text("curl").font(.system(.body, design: .monospaced).bold())
                 Spacer()
-                CopyButton(curl: true) { text }
+                CopyButton(curl: true, onCopied: { DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { close() } }) { text }       // the panel closes 0.75 s after copying
                 CloseButton { close() }
             }
             Toggle("Substitute variables", isOn: $substitute).toggleStyle(.checkbox).font(.caption)

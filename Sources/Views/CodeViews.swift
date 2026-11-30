@@ -389,12 +389,13 @@ struct CloseButton: View {
 struct CopyButton: View {
     var title: LocalizedStringKey = "Copy"
     var curl = false                       // "Copy as curl": shown as </>
+    var onCopied: (() -> Void)? = nil      // called right after the text was copied
     let text: () -> String
     @State private var done = false
     var body: some View {
         Button {
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text(), forType: .string)
-            done = true
+            done = true; onCopied?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { done = false }
         } label: {
             if curl { if done { Image(systemName: "checkmark") } else { Text("</>").font(.system(.body, design: .monospaced).bold()) } }
