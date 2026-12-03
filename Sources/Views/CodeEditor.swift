@@ -117,7 +117,28 @@ final class CommentTextView: NSTextView {
         super.mouseDown(with: event)
     }
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        if !surroundSelection(of: self, with: string) { super.insertText(string, replacementRange: replacementRange) }
+        if surroundSelection(of: self, with: string) { return }
+        if autoPair(string, replacementRange) { return }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+    /// Typing `"` or `{` with nothing selected inserts the closing character after the cursor; typing the closing character (`"`, `}`) right before an identical one just steps over it.
+    /// The pair is added only when the next character is the end of the text, a space/line break or a closing character, so typing in front of existing text stays plain; `\"` (escaped quote) is plain too.
+    private func autoPair(_ string: Any, _ replacementRange: NSRange) -> Bool {
+        guard let t = (string as? String) ?? (string as? NSAttributedString)?.string, t == "\"" || t == "{" || t == "}",
+              selectedRange().length == 0, !hasMarkedText(), replacementRange.location == NSNotFound || replacementRange.length == 0 else { return false }
+        let ns = self.string as NSString
+        let at = selectedRange().location
+        let next: unichar? = at < ns.length ? ns.character(at: at) : nil
+        let prev: unichar? = at > 0 ? ns.character(at: at - 1) : nil
+        if let n = next, String(utf16CodeUnits: [n], count: 1) == (t == "{" ? "}" : t), t != "{" {
+            if t == "\"", prev == 0x5C { return false }
+            setSelectedRange(NSRange(location: at + 1, length: 0)); return true                                  // step over the closing character
+        }
+        guard t != "}", prev != 0x5C || t == "{" else { return false }
+        if let n = next, !(n == 0x20 || n == 0x09 || n == 0x0A || n == 0x0D || ")]}\",:;".utf16.contains(n)) { return false }
+        super.insertText(t == "{" ? "{}" : "\"\"", replacementRange: replacementRange)
+        setSelectedRange(NSRange(location: at + 1, length: 0))
+        return true
     }
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])

@@ -12,7 +12,7 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated # Xcode 26+ templates default to MainActor, which breaks the nonisolated helpers
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     MARKETING_VERSION: "0.8.5.4"
-    CURRENT_PROJECT_VERSION: "0080520"
+    CURRENT_PROJECT_VERSION: "0080521"
 targets:
   Postwoman:
     type: application
