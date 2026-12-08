@@ -8,7 +8,7 @@ A Windows version is available at [github.com/silverjohnes/postwoman-win](https:
 
 **English** · [Русский](#postwoman-ru)
 
-Version **0.8.5.4** (build 0080521)
+Version **0.8.5.5** (build 0080522)
 
 ## Features
 
@@ -61,7 +61,7 @@ An ad-hoc signed app is blocked by Gatekeeper on other Macs: `xattr -dr com.appl
 
 Версия для Windows доступна по адресу [github.com/silverjohnes/postwoman-win](https://github.com/silverjohnes/postwoman-win).
 
-Версия **0.8.5.4** (сборка 0080521)
+Версия **0.8.5.5** (сборка 0080522)
 
 ## Возможности
 

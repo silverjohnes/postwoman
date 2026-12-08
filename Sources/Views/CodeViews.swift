@@ -409,21 +409,26 @@ struct CopyButton: View {
 struct TabStrip<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                ForEach(items, id: \.0) { item in
-                    let on = item.0 == selection
-                    Button { selection = item.0 } label: {
-                        Text(item.1).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(on ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                            .foregroundStyle(on ? Color.white : Color.primary)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
+    var fit = false                                   // true: no scrolling, the strip asks for its full width (used to test whether everything fits in one line)
+    private var row: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { item in
+                let on = item.0 == selection
+                Button { selection = item.0 } label: {
+                    Text(item.1).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(on ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
-            .padding(2)
+        }
+        .padding(2)
+    }
+    var body: some View {
+        Group {
+            if fit { row.fixedSize(horizontal: true, vertical: false) }
+            else { ScrollView(.horizontal, showsIndicators: false) { row } }
         }
         .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
         .frame(height: 28)

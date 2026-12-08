@@ -110,6 +110,21 @@ struct ResultDetail: View {
         }
     }
 
+    @ViewBuilder private var controls: some View {
+        if formatting { ProgressView().controlSize(.small); Text("Formatting…").font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
+        if t == 0 || t == 1 {
+            Toggle("Headers", isOn: t == 0 ? $reqHeadersOn : $resHeadersOn).toggleStyle(.checkbox).controlSize(.small).lineLimit(1).fixedSize()
+        }
+        if t == 0 {
+            CopyButton(curl: true) { CurlBuilder.build(method: r.method, url: r.url, headers: r.reqHeaders, body: r.reqBody) }.controlSize(.small).fixedSize()
+        } else if t == 1 {
+            CopyButton { resText }.controlSize(.small).fixedSize()
+            if !r.resBody.isEmpty {
+                Button { saveBody() } label: { Image(systemName: "square.and.arrow.down") }.controlSize(.small).fixedSize().help("Save response body…")
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading) {
             Text("\(r.method) \(r.url)").font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(3).truncationMode(.middle)
@@ -123,19 +138,12 @@ struct ResultDetail: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             ForEach(r.failures, id: \.self) { Text($0).foregroundStyle(.red).font(.caption) }
-            HStack {
-                TabStrip(items: tabs, selection: $t); Spacer(minLength: 0)
-                if formatting { ProgressView().controlSize(.small); Text("Formatting…").font(.caption).foregroundStyle(.secondary) }
-                if t == 0 || t == 1 {
-                    Toggle("Headers", isOn: t == 0 ? $reqHeadersOn : $resHeadersOn).toggleStyle(.checkbox).controlSize(.small)
-                }
-                if t == 0 {
-                    CopyButton(curl: true) { CurlBuilder.build(method: r.method, url: r.url, headers: r.reqHeaders, body: r.reqBody) }.controlSize(.small)
-                } else if t == 1 {
-                    CopyButton { resText }.controlSize(.small)
-                    if !r.resBody.isEmpty {
-                        Button { saveBody() } label: { Image(systemName: "square.and.arrow.down") }.controlSize(.small).help("Save response body…")
-                    }
+            // one line when it fits; in a narrow window the tabs get their own line and the controls go below (nothing wraps or is cut)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { TabStrip(items: tabs, selection: $t, fit: true); Spacer(minLength: 0); controls }
+                VStack(alignment: .leading, spacing: 6) {
+                    TabStrip(items: tabs, selection: $t)
+                    HStack(spacing: 8) { Spacer(minLength: 0); controls }
                 }
             }
             switch t {
