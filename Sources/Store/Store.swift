@@ -108,6 +108,7 @@ final class Store: ObservableObject {
     init() {
         runner.sink = { [weak self] l, c, m in self?.log(c, m, l) }
         runner.historySink = { [weak self] r in self?.history.append(r) }
+        runner.runSink = { [weak self] r in self?.history.appendRun(r) }
         runner.varsSink = { [weak self] c in self?.applyScriptVars(c) }
         history.log = { [weak self] l, m in self?.log("history", m, l) }
         vault.log = { [weak self] m, l in self?.log("vault", m, l) }
@@ -500,6 +501,7 @@ final class Store: ObservableObject {
                 if !lastRunSingle { massSnapshot = MassSnapshot(results: runner.results, log: runner.log, progress: runner.progress) }
                 lastRunSingle = true; singleRunNode = n.stableID
             } else { lastRunSingle = false; massSnapshot = nil; singleRunNode = nil }
+            runner.recordRun = !single; runner.targetName = n.name
             runner.start(collection: col, globals: globals, secrets: secrets, dataURL: data,
                          iterations: count, intervalMs: interval, timeoutSec: timeoutSec)
         }

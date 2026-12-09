@@ -26,6 +26,7 @@
 		994234DF74A2FE544A60371F /* Runner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC5B7D55B103C8DDCC34748 /* Runner.swift */; };
 		9B1165069ACC87F95D599A3C /* Highlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40E64A33EABFF4897E81D7C8 /* Highlighter.swift */; };
 		A462479AD95425ED69E51A12 /* HistoryTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201519629CE53C2AF8AAD81A /* HistoryTab.swift */; };
+		AEFEB7349BB489A9B2385DCE /* RunHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D65482126BF356C2D24995C0 /* RunHistoryView.swift */; };
 		A522314852496CDCBBB31C43 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6967996A64A980045A98E2AB /* SettingsView.swift */; };
 		B133C55422E6DF6C43530AEF /* StorageLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 832647B07EFCFA1AF15B3E23 /* StorageLocation.swift */; };
 		BCCA12D8816E4E6040FBE6B9 /* CodeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BA681A74690DE5DCE2FC30 /* CodeViews.swift */; };
@@ -100,6 +101,7 @@
 		D134798DF452F74D407A3D98 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		D26F353927095D51534C260E /* Postwoman.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Postwoman.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D499534D49BF4C8022FFB581 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		D65482126BF356C2D24995C0 /* RunHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunHistoryView.swift; sourceTree = "<group>"; };
 		DAD9E401CB38AFF2828533B9 /* SecretVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretVault.swift; sourceTree = "<group>"; };
 		DC69790C81968BEF6CC4AD6E /* RunnerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerView.swift; sourceTree = "<group>"; };
 		DF64F79C022FED53EB892477 /* JSONFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONFormat.swift; sourceTree = "<group>"; };
@@ -126,6 +128,7 @@
 				9C76A68E9F3BFE31B0CE02DF /* LogTabView.swift */,
 				084A6ABB3FEC4327D5DB3D95 /* PinnedScroll.swift */,
 				1F81BE91382D74B4CFBAA421 /* RequestEditor.swift */,
+				D65482126BF356C2D24995C0 /* RunHistoryView.swift */,
 				DC69790C81968BEF6CC4AD6E /* RunnerView.swift */,
 				6967996A64A980045A98E2AB /* SettingsView.swift */,
 				4D624D280B0D11AF40C0DCB5 /* ShortcutsView.swift */,
@@ -370,6 +373,7 @@
 				35DB4566782E8EAE537B9795 /* PinnedScroll.swift in Sources */,
 				058F5DE9404BD7EC64D039F8 /* PostwomanApp.swift in Sources */,
 				E62BE9E4961B6D29B219E77D /* RequestEditor.swift in Sources */,
+				AEFEB7349BB489A9B2385DCE /* RunHistoryView.swift in Sources */,
 				994234DF74A2FE544A60371F /* Runner.swift in Sources */,
 				D337C6D68A08904D9C35FDC7 /* RunnerView.swift in Sources */,
 				4F0AE0695AF5CCE3592579BF /* SecretVault.swift in Sources */,

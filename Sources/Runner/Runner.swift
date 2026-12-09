@@ -11,6 +11,9 @@ final class Runner: ObservableObject {
     @Published var progress = ""
     var sink: (@MainActor (LogLevel, String, String) -> Void)?     // → global Log tab
     var historySink: (@MainActor (ExecResult) -> Void)?            // → request history
+    var runSink: (@MainActor (RunRecord) -> Void)?                 // → list of runs (Runner → Run history)
+    var recordRun = true                                           // false for a single request sent from the Request tab
+    var targetName = ""                                            // what is being run (for the run list)
     /// A variable written (or removed) by a script during the run: the Store keeps it in Globals.
     struct VarChange { var key: String; var value: String; var secret: Bool; var remove: Bool }
     var varsSink: (@MainActor ([VarChange]) -> Void)?
@@ -140,6 +143,7 @@ final class Runner: ObservableObject {
         }
 
         let myGen = gen
+        let usedData = dataURL?.lastPathComponent ?? "", usedRows = rows.count
         Task {
             for i in 0..<total {
                 if stopped || gen != myGen { break }
@@ -169,6 +173,11 @@ final class Runner: ObservableObject {
             try? FileManager.default.removeItem(at: dir)
             guard gen == myGen else { return }                // released by Stop's watchdog (a new run may be going)
             completed = !stopped
+            if recordRun, !results.isEmpty {
+                let failed = results.filter { $0.code == 0 || $0.code >= 400 || !$0.failures.isEmpty }.count
+                let nodes = Array(Set(results.map(\.nodeID).filter { !$0.isEmpty }))
+                runSink?(RunRecord(id: runID, ts: t0, end: Date(), target: targetName, requests: results.count, failed: failed, iterations: total, stopped: stopped, nodes: nodes, dataFile: usedData, dataRows: usedRows))
+            }
             state = .idle; proc = nil
             secretValues = [:]; redactor = Redactor(secrets: [:])
         }

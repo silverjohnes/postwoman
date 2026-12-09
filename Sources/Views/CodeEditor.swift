@@ -200,20 +200,21 @@ struct ScriptPane: View {
 }
 
 
-/// Typing `{` (on non-English layouts: Shift + the key that types `{` on the English one, e.g. Russian «Х») over a selection wraps it in `{ }` and keeps the text selected, so a second `{` gives `{{ text }}` (variable syntax).
+/// Typing a bracket — `(`, `[`, `{`, `<` — or a quote — `"`, `'`, `` ` `` — over a selection wraps it in the pair and keeps the text selected, so a second `{` gives `{{ text }}` (variable syntax).
+/// `{` also works on non-English layouts where that key types a letter (Russian "Х", Ukrainian "Х", …): Shift + the key that types `{` on the English one.
 /// Returns false when it does not apply (nothing selected, another character): the caller inserts the character as usual.
 @MainActor func surroundSelection(of tv: NSTextView, with string: Any) -> Bool {
     let typed = (string as? String) ?? (string as? NSAttributedString)?.string
     let sel = tv.selectedRange()
     guard sel.length > 0, !tv.hasMarkedText(), let t = typed else { return false }
-    // "{" itself, or — on layouts where that key types a letter (Russian "Х", Ukrainian "Х", …) — Shift + the physical key of "{" (key code 33)
-    var isBrace = t == "{"
-    if !isBrace, t.count == 1, t.first?.isLetter == true, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 33,
-       e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function]) == .shift { isBrace = true }
-    guard isBrace else { return false }
+    let pairs: [String: String] = ["(": ")", "[": "]", "{": "}", "<": ">", "\"": "\"", "'": "'", "`": "`"]
+    var open = pairs[t] != nil ? t : nil
+    if open == nil, t.count == 1, t.first?.isLetter == true, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 33,
+       e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function]) == .shift { open = "{" }
+    guard let o = open, let c = pairs[o] else { return false }
     let inner = (tv.string as NSString).substring(with: sel)
-    guard tv.shouldChangeText(in: sel, replacementString: "{" + inner + "}") else { return true }
-    tv.textStorage?.replaceCharacters(in: sel, with: "{" + inner + "}")
+    guard tv.shouldChangeText(in: sel, replacementString: o + inner + c) else { return true }
+    tv.textStorage?.replaceCharacters(in: sel, with: o + inner + c)
     tv.didChangeText()
     tv.setSelectedRange(NSRange(location: sel.location + 1, length: sel.length))
     return true

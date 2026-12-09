@@ -13,6 +13,7 @@ struct RunnerInner: View {
     @ObservedObject var runner: Runner
     @State private var picked: ExecResult.ID?
     @State private var showPreview = false
+    @State private var section = 0            // 0 results of the current run, 1 history of runs
     @State private var detailGen = 0          // bumped when a result is picked automatically → ResultDetail starts on "Res body" again
 
     // While a single request (sent from the Request tab) occupies the runner, this tab keeps showing the last mass run.
@@ -22,6 +23,8 @@ struct RunnerInner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            HStack { TabStrip(items: [(0, L("Results")), (1, L("Run history"))], selection: $section, fit: true); Spacer(minLength: 0) }
+            if section == 0 {
             HStack {
                 Text(store.primary.map { L("Target: %@", $0.name) + ($0.children != nil ? ($0.isRoot ? L(" (collection)") : L(" (folder)")) : "") } ?? L("Select a collection, folder or request in the sidebar")).bold()
                 Spacer()
@@ -48,6 +51,7 @@ struct RunnerInner: View {
                 if let r = shownResults.first(where: { $0.id == picked }) { ResultDetail(r: r).id(detailGen) }
                 else { PinnedText(text: shownLog) }
             }
+            } else { RunHistoryView(history: store.history) }
         }
         .padding()
         .onAppear { autoPick() }

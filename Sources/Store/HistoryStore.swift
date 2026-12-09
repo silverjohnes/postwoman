@@ -78,6 +78,45 @@ struct HistoryEntry: Identifiable {
     }
 }
 
+/// One finished (or stopped) Runner run: the line in the run list. The executions themselves stay in the history files of their requests (found again by `id` = runID).
+struct RunRecord: Identifiable {
+    var id = ""                          // runID shared by all executions of the run
+    var ts = Date(), end = Date()
+    var target = ""                      // name of the collection / folder / request that was run
+    var requests = 0, failed = 0, iterations = 1
+    var stopped = false
+    var nodes: [String] = []             // request ids whose history files hold the executions
+    var dataFile = "", dataRows = 0      // data file (CSV/JSON) used by the run, with its row count; empty when none
+
+    init(id: String, ts: Date, end: Date, target: String, requests: Int, failed: Int, iterations: Int, stopped: Bool, nodes: [String], dataFile: String = "", dataRows: Int = 0) {
+        self.id = id; self.ts = ts; self.end = end; self.target = target; self.requests = requests; self.failed = failed
+        self.iterations = iterations; self.stopped = stopped; self.nodes = nodes
+        self.dataFile = dataFile; self.dataRows = dataRows
+    }
+    init?(json j: JSON) {
+        guard let t = j["ts"]?.number, let id = j["id"]?.text, !id.isEmpty else { return nil }
+        self.id = id; ts = Date(timeIntervalSince1970: t)
+        end = Date(timeIntervalSince1970: j["end"]?.number ?? t)
+        target = j["target"]?.text ?? ""
+        requests = Int(j["requests"]?.number ?? 0); failed = Int(j["failed"]?.number ?? 0); iterations = Int(j["iterations"]?.number ?? 1)
+        stopped = (j["stopped"]?.number ?? 0) != 0
+        nodes = (j["nodes"]?.list ?? []).compactMap { $0.text }
+        dataFile = j["dataFile"]?.text ?? ""; dataRows = Int(j["dataRows"]?.number ?? 0)
+    }
+    func toJSON() -> JSON {
+        var o: [String: JSON] = [:]
+        o["v"] = .num(1); o["id"] = .str(id)
+        o["ts"] = .num((ts.timeIntervalSince1970 * 1000).rounded() / 1000)      // also read by the retention cleanup
+        o["end"] = .num((end.timeIntervalSince1970 * 1000).rounded() / 1000)
+        o["target"] = .str(target)
+        o["requests"] = .num(Double(requests)); o["failed"] = .num(Double(failed)); o["iterations"] = .num(Double(iterations))
+        o["stopped"] = .num(stopped ? 1 : 0)
+        o["nodes"] = .arr(nodes.map { .str($0) })
+        if !dataFile.isEmpty { o["dataFile"] = .str(dataFile); o["dataRows"] = .num(Double(dataRows)) }
+        return .obj(o)
+    }
+}
+
 /// History lives next to the collections: `<storage folder>/history/<request id>.jsonl`, one JSON document per line.
 /// Collection files are not touched (apart from the internal request id), so older data stays fully compatible.
 @MainActor
@@ -150,6 +189,57 @@ final class HistoryStore: ObservableObject {
         guard !nodeIDs.isEmpty else { return }
         for id in nodeIDs { try? FileManager.default.removeItem(at: file(id)) }
         tick += 1
+    }
+
+    // MARK: Runner runs (list of past runs: `<history folder>/_runs.jsonl`, one line per run; the retention cleanup covers it too)
+    private var runsURL: URL { directory.appendingPathComponent("_runs.jsonl") }
+
+    func appendRun(_ r: RunRecord) {
+        var line = r.toJSON().compactData(); line.append(0x0A)
+        let url = runsURL
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: url.path) {
+                let h = try FileHandle(forWritingTo: url)
+                defer { try? h.close() }
+                try h.seekToEnd(); try h.write(contentsOf: line)
+            } else { try line.write(to: url) }
+            tick += 1
+            log?(.debug, "history: recorded run \(r.target) (\(r.requests) request(s), \(r.failed) failed)")
+        } catch { log?(.error, "cannot write run list (\(url.path)): \(error.localizedDescription)") }
+    }
+    /// Newest first.
+    func loadRuns(limit: Int = 200) -> (runs: [RunRecord], total: Int) {
+        guard let data = try? Data(contentsOf: runsURL) else { return ([], 0) }
+        let lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
+        var out: [RunRecord] = []
+        for l in lines.suffix(limit) { if let j = JSON.parse(Data(l)), let r = RunRecord(json: j) { out.append(r) } }
+        return (out.reversed(), lines.count)
+    }
+    func removeRuns(ids: Set<String>) {
+        guard !ids.isEmpty, let data = try? Data(contentsOf: runsURL) else { return }
+        var keep = Data()
+        for l in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            if let j = JSON.parse(Data(l)), let id = j["id"]?.text, ids.contains(id) { continue }
+            keep.append(contentsOf: l); keep.append(0x0A)
+        }
+        if keep.isEmpty { try? FileManager.default.removeItem(at: runsURL) } else { try? keep.write(to: runsURL, options: .atomic) }
+        tick += 1
+    }
+    func clearRuns() { try? FileManager.default.removeItem(at: runsURL); tick += 1 }
+
+    /// The executions of one run, read back from the history files of its requests (oldest first). Executions already removed from a request's history are simply missing.
+    nonisolated static func loadRun(dir: URL, rec: RunRecord) -> [ExecResult] {
+        let key = Data(rec.id.utf8)
+        var out: [ExecResult] = []
+        for node in rec.nodes {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(fileName(node))) else { continue }
+            for l in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+                guard l.range(of: key) != nil, let j = JSON.parse(Data(l)), let e = HistoryEntry(json: j), e.runID == rec.id else { continue }
+                var r = e.asResult; r.nodeID = node; out.append(r)
+            }
+        }
+        return out.sorted { $0.started < $1.started }
     }
 
     // MARK: Retention

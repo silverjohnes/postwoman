@@ -139,8 +139,14 @@ struct ResultsList: View {
     let results: [ExecResult]
     @Binding var picked: ExecResult.ID?
     var onUserPick: () -> Void = {}
-    @State private var pinned = true
-    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var pinned: Bool
+    @State private var position: ScrollPosition
+    /// follow = true (live run): the list sticks to the bottom while new results arrive. false (a finished run from the history): starts at the top.
+    init(results: [ExecResult], picked: Binding<ExecResult.ID?>, onUserPick: @escaping () -> Void = {}, follow: Bool = true) {
+        self.results = results; _picked = picked; self.onUserPick = onUserPick; self.follow = follow
+        _pinned = State(initialValue: follow); _position = State(initialValue: ScrollPosition(edge: follow ? .bottom : .top))
+    }
+    private let follow: Bool
 
     var body: some View {
         ScrollView {
@@ -156,7 +162,7 @@ struct ResultsList: View {
             if new.content != old.content { if pinned { position.scrollTo(edge: .bottom) } }
             else { pinned = new.maxY >= new.content - 12 }
         })
-        .onChange(of: results.isEmpty) { if results.isEmpty { pinned = true } }       // a new run starts pinned
+        .onChange(of: results.isEmpty) { if results.isEmpty { pinned = follow } }       // a new run starts pinned
         .background(Color.secondary.opacity(0.06))
     }
 
