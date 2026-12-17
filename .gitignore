@@ -35,6 +35,8 @@ build/
 
 # Local data and secrets
 .env
+.env.*
 *.p12
 *.cer
 *.mobileprovision
+*.provisionprofile
