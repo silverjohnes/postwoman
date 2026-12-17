@@ -9,6 +9,7 @@ final class Runner: ObservableObject {
     @Published var state: RunState = .idle
     @Published var log = ""
     @Published var progress = ""
+    private var totalIterations = 1
     var sink: (@MainActor (LogLevel, String, String) -> Void)?     // → global Log tab
     var historySink: (@MainActor (ExecResult) -> Void)?            // → request history
     var runSink: (@MainActor (RunRecord) -> Void)?                 // → list of runs (Runner → Run history)
@@ -40,16 +41,16 @@ final class Runner: ObservableObject {
     func pause() {
         guard state == .running else { return }
         if let p = proc, p.isRunning { p.suspend() }
-        state = .paused; note("Paused (newman process suspended)")
+        state = .paused; note(L("Paused (newman process suspended)"))
     }
     func resume() {
         guard state == .paused else { return }
         if let p = proc, p.isRunning { p.resume() }
-        state = .running; note("Resumed")
+        state = .running; note(L("Resumed"))
     }
     func stop() {
         guard state != .idle else { return }
-        stopped = true; note("Stop requested", .warn)
+        stopped = true; note(L("Stop requested"), .warn)
         let g = gen
         if let p = proc, p.isRunning { kill(p.processIdentifier, SIGCONT); p.terminate() }
         if state == .paused { state = .running }          // the loop sees `stopped` and finishes
@@ -61,9 +62,9 @@ final class Runner: ObservableObject {
                 guard let s = self, s.gen == g, s.state != .idle else { return }
                 let age = Date().timeIntervalSince(t0)
                 if let p = s.proc, p.isRunning {
-                    if age >= 2, !s.killSent { s.killSent = true; s.note("Process did not stop: sending SIGKILL", .warn); kill(p.processIdentifier, SIGKILL) }
+                    if age >= 2, !s.killSent { s.killSent = true; s.note(L("Process did not stop: sending SIGKILL"), .warn); kill(p.processIdentifier, SIGKILL) }
                 } else if let f = s.finishExec {
-                    s.note("Process is gone: releasing the run", .debug); f()          // terminationHandler did not report it
+                    s.note(L("Process is gone: releasing the run"), .debug); f()          // terminationHandler did not report it
                 }
                 if age >= 3.5 { s.forceIdle(); return }
                 tick()
@@ -75,7 +76,7 @@ final class Runner: ObservableObject {
     private var killSent = false
     /// Last resort after Stop: the run is over whatever the process or its callback does.
     private func forceIdle() {
-        note("Run released after Stop (the process did not report that it finished)", .warn)
+        note(L("Run released after Stop (the process did not report that it finished)"), .warn)
         finishExec?()
         gen += 1                                          // the old run loop can no longer touch the state of a new one
         state = .idle; proc = nil; progress = L("Stopped")
@@ -101,10 +102,10 @@ final class Runner: ObservableObject {
     private var pendingHistory = Set<Int>()        // indexes of results not yet written to the history
 
     func start(collection col: JSON, globals: [Var], secrets: [String: String] = [:], dataURL: URL?, iterations: Int, intervalMs: Int, timeoutSec: Int) {
-        guard state == .idle else { note("Start ignored: the previous run is still \(state == .paused ? "paused" : "running")", .warn, "runner"); return }
+        guard state == .idle else { note(L("Start ignored: the previous run is still %@", "\(state == .paused ? "paused" : "running")"), .warn, "runner"); return }
         // The newman wrapper ships inside the app bundle (Contents/Resources/runner.js).
         guard let jsURL = Bundle.main.url(forResource: "runner", withExtension: "js") else {
-            note("runner.js is missing from the app bundle (Contents/Resources) — rebuild the app", .error, "prepare")
+            note(L("runner.js is missing from the app bundle (Contents/Resources) — rebuild the app"), .error, "prepare")
             progress = L("runner.js missing"); return
         }
         if let problem = EmbeddedRuntime.problem() {
@@ -114,32 +115,32 @@ final class Runner: ObservableObject {
         secretValues = secrets; redactor = Redactor(secrets: secrets)
         runID = UUID().uuidString.lowercased(); pendingHistory = []
         let t0 = Date()
-        let total = max(1, iterations)
-        note("Start: \(total) iteration(s), interval \(intervalMs) ms, request timeout \(timeoutSec > 0 ? "\(timeoutSec) s" : "none"), embedded newman \(EmbeddedRuntime.newmanDir.path)", .info, "prepare")
+        let total = max(1, iterations); totalIterations = total
+        note(L("Start: %@ iteration(s), interval %@ ms, request timeout %@, embedded newman %@", "\(total)", "\(intervalMs)", "\(timeoutSec > 0 ? "\(timeoutSec) s" : "none")", "\(EmbeddedRuntime.newmanDir.path)"), .info, "prepare")
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("postwoman-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         var staged = 0
         let colStaged = Runner.stageFiles(col, into: dir.appendingPathComponent("files"), count: &staged)      // form-data / binary files: a copy next to the collection
-        if staged > 0 { note("Copied \(staged) attached file(s) for this run", .debug, "prepare") }
+        if staged > 0 { note(L("Copied %@ attached file(s) for this run", "\(staged)"), .debug, "prepare") }
         // Variable names are not case sensitive: {{TOKEN}} is rewritten to the name that exists (Globals, data columns, names set by scripts).
         var canon: [String] = globals.filter(\.enabled).map(\.key) + (dataURL.map { Self.loadColumns($0) } ?? []) + Array(Highlighter.known)
         canon += (col["variable"]?.list ?? []).compactMap { $0["key"]?.text }
         let (colCased, fixedNames) = Self.canonicalizeVars(colStaged, names: canon.filter { !$0.isEmpty })
-        if !fixedNames.isEmpty { note("Variable names matched ignoring case: " + fixedNames.sorted().joined(separator: ", "), .info, "prepare") }
+        if !fixedNames.isEmpty { note(L("Variable names matched ignoring case: %@", fixedNames.sorted().joined(separator: ", ")), .info, "prepare") }
         let colData = colCased.data()
         let colURL = dir.appendingPathComponent("collection.json"); try? colData.write(to: colURL)
         let gURL = dir.appendingPathComponent("globals.json")
         let enabledGlobals = globals.filter { $0.enabled && !$0.secret }            // secrets never touch the disk: they go through stdin
         workVars = enabledGlobals.map { ($0.key, $0.value) }; globalsFile = gURL
         writeWorkGlobals()
-        note("Prepared \(dir.path): collection \(colData.count) bytes, \(col["item"]?.list.count ?? 0) top-level item(s), \(enabledGlobals.count) global(s) + \(secrets.count) secret(s) via stdin (\(Int(Date().timeIntervalSince(t0) * 1000)) ms)", .debug, "prepare")
+        note(L("Prepared %@: collection %@ bytes, %@ top-level item(s), %@ global(s) + %@ secret(s) via stdin (%@ ms)", "\(dir.path)", "\(colData.count)", "\(col["item"]?.list.count ?? 0)", "\(enabledGlobals.count)", "\(secrets.count)", "\(Int(Date().timeIntervalSince(t0) * 1000))"), .debug, "prepare")
 
         let rows = dataURL.flatMap { Self.loadRows($0) } ?? []
         dataColumns = dataURL.map { Self.loadColumns($0) } ?? []
         dataFileName = dataURL?.deletingPathExtension().lastPathComponent ?? ""
         if let u = dataURL {
-            note("Data file \(u.lastPathComponent): \(rows.count) row(s), columns: \((rows.first?.keys.sorted() ?? []).joined(separator: ", "))", rows.isEmpty ? .warn : .info, "prepare")
+            note(L("Data file %@: %@ row(s), columns: %@", "\(u.lastPathComponent)", "\(rows.count)", "\((rows.first?.keys.sorted() ?? []).joined(separator: ", "))"), rows.isEmpty ? .warn : .info, "prepare")
         }
 
         let myGen = gen
@@ -150,26 +151,26 @@ final class Runner: ObservableObject {
                 iterNo = i + 1
                 currentRow = rows.isEmpty ? [:] : rows[i % rows.count]
                 progress = L("Iteration %ld / %ld", i + 1, total)
-                note("── Iteration \(i + 1)/\(total) ──", .info, "iteration")
+                note(L("── Iteration %@/%@ ──", "\(i + 1)", "\(total)"), .info, "iteration")
                 var dataArg = "-"
                 if !rows.isEmpty {
                     let ri = i % rows.count, row = rows[ri]
                     let dURL = dir.appendingPathComponent("data.json")
                     try? JSON.arr([.obj(row.mapValues { .str($0) })]).data().write(to: dURL)
                     dataArg = dURL.path
-                    note("Data row \(ri + 1)/\(rows.count): " + row.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "), .debug, "iteration")
+                    note(L("Data row %@/%@: %@", "\(ri + 1)", "\(rows.count)", row.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")), .debug, "iteration")
                 }
                 let args = [jsURL.path, EmbeddedRuntime.newmanDir.path, colURL.path, gURL.path, dataArg, "\(intervalMs)", "\(max(0, timeoutSec) * 1000)", secretValues.isEmpty ? "-" : "stdin"]
-                note("node \(args.joined(separator: " "))", .debug, "launch")
+                note(L("node %@", "\(args.joined(separator: " "))"), .debug, "launch")
                 await exec(args)
                 flushHistory()
                 if i < total - 1 && !stopped {
-                    note("Waiting \(intervalMs) ms before next iteration", .debug, "iteration")
+                    note(L("Waiting %@ ms before next iteration", "\(intervalMs)"), .debug, "iteration")
                     await wait(ms: intervalMs)
                 }
             }
             progress = stopped ? L("Stopped") : L("Done")
-            note(stopped ? "Run stopped by user" : "Run finished: \(results.count) request(s) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms", stopped ? .warn : .info, "runner")
+            note(stopped ? L("Run stopped by user") : L("Run finished: %@ request(s) in %@ ms", "\(results.count)", "\(Int(Date().timeIntervalSince(t0) * 1000))"), stopped ? .warn : .info, "runner")
             try? FileManager.default.removeItem(at: dir)
             guard gen == myGen else { return }                // released by Stop's watchdog (a new run may be going)
             completed = !stopped
@@ -213,12 +214,12 @@ final class Runner: ObservableObject {
                 try? await Task.sleep(for: .seconds(5))
                 guard let s = self, !Task.isCancelled else { return }
                 n += 5
-                if s.state == .paused { s.note("Paused: process suspended (\(n) s since launch)", .debug, "watchdog"); continue }
+                if s.state == .paused { s.note(L("Paused: process suspended (%@ s since launch)", "\(n)"), .debug, "watchdog"); continue }
                 let idle = Int(Date().timeIntervalSince(s.lastEventAt))
                 if s.firstOutputAt == nil {
-                    s.note("No output from the process \(n) s after launch: node failed to start or is stuck", .warn, "watchdog")
+                    s.note(L("No output from the process %@ s after launch: node failed to start or is stuck", "\(n)"), .warn, "watchdog")
                 } else {
-                    s.note("Still running: \(n) s since launch, \(idle) s since last event (\(s.lastEvent))", idle >= 10 ? .warn : .debug, "watchdog")
+                    s.note(L("Still running: %@ s since launch, %@ s since last event (%@)", "\(n)", "\(idle)", "\(s.lastEvent)"), idle >= 10 ? .warn : .debug, "watchdog")
                 }
             }
         }
@@ -234,13 +235,13 @@ final class Runner: ObservableObject {
                     if !rest.isEmpty { self.ingest(rest) }
                     self.flushBuffer()
                     let ms = Int(Date().timeIntervalSince(self.launchedAt) * 1000)
-                    let how = pr.terminationReason == .exit ? "exit code \(pr.terminationStatus)" : "signal \(pr.terminationStatus)"
-                    self.note("Process finished: \(how), \(ms) ms after launch", pr.terminationStatus == 0 ? .info : .warn, "launch")
+                    let how = pr.terminationReason == .exit ? L("exit code %@", "\(pr.terminationStatus)") : L("signal %@", "\(pr.terminationStatus)")
+                    self.note(L("Process finished: %@, %@ ms after launch", "\(how)", "\(ms)"), pr.terminationStatus == 0 ? .info : .warn, "launch")
                     finish()
                 } }
             }
             do {
-                try p.run(); note("Process started, pid \(p.processIdentifier)", .debug, "launch")
+                try p.run(); note(L("Process started, pid %@", "\(p.processIdentifier)"), .debug, "launch")
                 if wantsSecrets {                                    // secrets travel through a pipe, not through a file
                     signal(SIGPIPE, SIG_IGN)
                     let payload = (try? JSONSerialization.data(withJSONObject: secretValues)) ?? Data("{}".utf8)
@@ -248,7 +249,7 @@ final class Runner: ObservableObject {
                     DispatchQueue.global(qos: .userInitiated).async { try? h.write(contentsOf: payload); try? h.close() }
                 }
             }
-            catch { log += "Failed to launch: \(error)\n"; note("Failed to launch \(EmbeddedRuntime.nodeURL.path): \(error)", .error, "launch"); finish() }
+            catch { log += L("Failed to launch: %@", "\(error)") + "\n"; note(L("Failed to launch %@: %@", "\(EmbeddedRuntime.nodeURL.path)", "\(error)"), .error, "launch"); finish() }
         }
         watchdog.cancel(); finishExec = nil
         Runner.liveProcess = nil
@@ -264,7 +265,7 @@ final class Runner: ObservableObject {
     private func ingest(_ data: Data) {
         if firstOutputAt == nil {
             firstOutputAt = Date()
-            note("First output \(Int(Date().timeIntervalSince(launchedAt) * 1000)) ms after launch (node startup)", .debug, "launch")
+            note(L("First output %@ ms after launch (node startup)", "\(Int(Date().timeIntervalSince(launchedAt) * 1000))"), .debug, "launch")
         }
         buf.append(data)
         // A response body can be tens of MB in ONE line: look for the line break only in what is new, never rescan the whole buffer.
@@ -300,11 +301,15 @@ final class Runner: ObservableObject {
         lastEventAt = Date()
         switch j["e"]?.text {
         case "log":
-            let m = redactor.mask(j["m"]?.text ?? ""), c = j["c"]?.text ?? "stage"
+            // runner.js sends a format key and its arguments: translate the key, fill in the arguments, then mask secrets
+            let key = j["m"]?.text ?? "", c = j["c"]?.text ?? "stage"
+            let a = (j["a"]?.list ?? []).map { redactor.mask($0.text ?? "") as CVarArg }
+            let f = a.isEmpty ? key : String(format: NSLocalizedString(key, bundle: .main, comment: ""), arguments: a)
+            let m = redactor.mask(f)
             log += "[\(c)] \(m)\n"; lastEvent = m
             note(m, lvl(j["l"]?.text), c)
         case "item":
-            progress = L("Iteration %ld · %@", iterNo, j["name"]?.text ?? "")
+            progress = L("Iteration %ld/%ld · %@", iterNo, max(totalIterations, iterNo), j["name"]?.text ?? "")
         case "exec":
             var r = ExecResult(iteration: iterNo)
             r.nodeID = j["id"]?.text ?? ""; r.runID = runID; r.dataRow = currentRow
@@ -479,8 +484,8 @@ extension Runner {
         guard p.runModal() == .OK, let u = p.url else { return }
         do {
             try errorsCSV().data(using: .utf8)?.write(to: u)
-            note("Errors CSV saved: \(rows.count) unique row(s) → \(u.lastPathComponent)", .info, "runner")
-        } catch { note("Errors CSV not saved: \(error.localizedDescription)", .error, "runner") }
+            note(L("Errors CSV saved: %@ unique row(s) → %@", "\(rows.count)", "\(u.lastPathComponent)"), .info, "runner")
+        } catch { note(L("Errors CSV not saved: %@", "\(error.localizedDescription)"), .error, "runner") }
     }
 }
 

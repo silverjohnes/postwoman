@@ -30,7 +30,7 @@ struct RunHistoryView: View {
                     else if results.isEmpty { Placeholder("The executions of this run are no longer in the history.") }
                     else {
                         ResultsList(results: results, picked: $picked, follow: false).frame(minWidth: 260)
-                        if let r = results.first(where: { $0.id == picked }) { ResultDetail(r: r).id(r.id) }
+                        if let r = results.first(where: { $0.id == picked }) { ResultDetail(r: r, remember: true).id(r.id) }
                         else { Placeholder("Select a request") }
                     }
                 }

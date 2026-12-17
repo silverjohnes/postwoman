@@ -21,6 +21,18 @@ struct RunnerInner: View {
     private var shownLog: String { store.lastRunSingle ? (store.massSnapshot?.log ?? "") : runner.log }
     private var shownProgress: String { store.lastRunSingle ? (store.massSnapshot?.progress ?? "") : runner.progress }
 
+    /// "Done" is bold and coloured by outcome: green – no errors, red – request errors, orange – only failed tests (or stopped by the user)
+    @ViewBuilder private var progressText: some View {
+        let p = shownProgress
+        if p == L("Done") {
+            let rs = shownResults
+            let c: Color = rs.contains(where: \.isRequestError) ? .red : (rs.contains(where: { !$0.failures.isEmpty }) ? .orange : .green)
+            Text(p).bold().foregroundStyle(c)
+        } else if p == L("Stopped") {
+            Text(p).foregroundStyle(.orange)
+        } else { Text(p).foregroundStyle(.secondary) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { TabStrip(items: [(0, L("Results")), (1, L("Run history"))], selection: $section, fit: true); Spacer(minLength: 0) }
@@ -28,7 +40,7 @@ struct RunnerInner: View {
             HStack {
                 Text(store.primary.map { L("Target: %@", $0.name) + ($0.children != nil ? ($0.isRoot ? L(" (collection)") : L(" (folder)")) : "") } ?? L("Select a collection, folder or request in the sidebar")).bold()
                 Spacer()
-                Text(shownProgress).foregroundStyle(.secondary)
+                progressText
             }
             HStack {
                 Stepper(store.iterations == 0 ? L("Iterations: all rows") : L("Iterations: %ld", store.iterations), value: $store.iterations, in: (store.dataURL == nil ? 1 : 0)...100000)
@@ -67,8 +79,13 @@ struct RunnerInner: View {
     }
 }
 
+/// The section last viewed in any history (request History tab, run history): request / response / failures / data / visualize
+enum HistoryTabMemory { static let key = "historyDetailSection" }
+
 struct ResultDetail: View {
     let r: ExecResult
+    /// true in histories: the tab last viewed in any history is opened (shared with the request History tab), instead of Response
+    var remember = false
     @State private var t: Int            // 0 Request, 1 Response, 2 Visualize
     @AppStorage("showReqHeaders") private var reqHeadersOn = true      // "Headers" check box: remembered separately for Request and Response
     @AppStorage("showResHeaders") private var resHeadersOn = true
@@ -77,14 +94,27 @@ struct ResultDetail: View {
     @State private var reqText: String
     @State private var resText: String
     @State private var formatting = false
-    init(r: ExecResult) {
-        self.r = r; _t = State(initialValue: r.visual != nil && FreshVisual.isFresh(r.id) ? 2 : 1)   // Visualize when the scripts made one, else Response
+    init(r: ExecResult, remember: Bool = false) {
+        self.r = r; self.remember = remember
+        var first = r.visual != nil && FreshVisual.isFresh(r.id) ? 2 : 1
+        if remember {
+            switch UserDefaults.standard.string(forKey: HistoryTabMemory.key) {
+            case "request": first = 0
+            case "visualize" where r.visual != nil: first = 2
+            default: first = 1
+            }
+        }
+        _t = State(initialValue: first)   // Visualize when the scripts made one, else Response
         // small bodies are formatted at once; big ones show raw first and are formatted off the main thread (see .task below)
         let rb = HTTPText.pretty(r.reqBody), sb = HTTPText.pretty(r.resBody)
         let rh = UserDefaults.standard.object(forKey: "showReqHeaders") as? Bool ?? true, sh = UserDefaults.standard.object(forKey: "showResHeaders") as? Bool ?? true
         _reqBodyP = State(initialValue: rb); _resBodyP = State(initialValue: sb)
         _reqText = State(initialValue: HTTPText.request(method: r.method, url: r.url, headers: r.reqHeaders, body: rb, limit: 0, withHeaders: rh))
         _resText = State(initialValue: HTTPText.response(code: r.code, status: r.status, headers: r.resHeaders, body: sb, error: r.failures, limit: 0, withHeaders: sh))
+    }
+    private func rememberTab() {
+        guard remember else { return }
+        UserDefaults.standard.set(t == 0 ? "request" : (t == 2 ? "visualize" : "response"), forKey: HistoryTabMemory.key)
     }
     private func rebuild() {
         reqText = HTTPText.request(method: r.method, url: r.url, headers: r.reqHeaders, body: reqBodyP, limit: 0, withHeaders: reqHeadersOn)
@@ -159,6 +189,7 @@ struct ResultDetail: View {
         .frame(minWidth: 260)
         .onChange(of: r.visual != nil) { _, has in t = has ? (FreshVisual.isFresh(r.id) ? 2 : t) : (t == 2 ? 1 : t) }
         .onChange(of: r.id) { t = r.visual != nil && FreshVisual.isFresh(r.id) ? 2 : 1 }
+        .onChange(of: t) { rememberTab() }
         .onChange(of: reqHeadersOn) { rebuild() }
         .onChange(of: resHeadersOn) { rebuild() }
         .task(id: r.id) {

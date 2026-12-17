@@ -2,6 +2,36 @@ import Foundation
 import Combine
 
 /// One recorded execution of a request: everything that was sent and received.
+/// Where a search text was found in an execution: detail section (0 request, 1 response, 2 failures, 3 data, 4 name / numbers) and a snippet around it.
+struct HistoryHit: Sendable { var section: Int; var snippet: String }
+
+extension HistoryEntry {
+    /// The text of one detail section, exactly the values the detail pane shows.
+    func searchText(_ section: Int) -> String {
+        switch section {
+        case 0: return ([method + " " + url] + reqHeaders.map { "\($0.key): \($0.value)" } + [reqBody]).joined(separator: "\n")
+        case 1: return (["\(code) \(status)"] + resHeaders.map { "\($0.key): \($0.value)" } + [resBody]).joined(separator: "\n")
+        case 2: return failures.joined(separator: "\n")
+        case 3: return dataRow.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "\n")
+        default: return "\(name)\n\(timeMs) ms\n\(iteration)\n\(runID)"
+        }
+    }
+    func contains(_ q: String, section: Int) -> Bool { searchText(section).range(of: q, options: .caseInsensitive) != nil }
+    /// First section that contains `q` (case-insensitive) with a one-line snippet around the hit.
+    func firstHit(_ q: String) -> HistoryHit? {
+        for sec in 0...4 {
+            let t = searchText(sec)
+            guard let r = t.range(of: q, options: .caseInsensitive) else { continue }
+            if sec == 4 { return HistoryHit(section: 4, snippet: "") }
+            let a = t.index(r.lowerBound, offsetBy: -30, limitedBy: t.startIndex) ?? t.startIndex
+            let b = t.index(r.upperBound, offsetBy: 40, limitedBy: t.endIndex) ?? t.endIndex
+            let cut = String(t[a..<b]).replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+            return HistoryHit(section: sec, snippet: (a > t.startIndex ? "…" : "") + cut + (b < t.endIndex ? "…" : ""))
+        }
+        return nil
+    }
+}
+
 struct HistoryEntry: Identifiable {
     var id = UUID().uuidString.lowercased()
     var ts = Date()                       // when the request was sent
@@ -131,10 +161,23 @@ final class HistoryStore: ObservableObject {
         String(nodeID.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }) + ".jsonl"
     }
     private func file(_ nodeID: String) -> URL { directory.appendingPathComponent(Self.fileName(nodeID)) }
+    func fileURL(_ nodeID: String) -> URL { file(nodeID) }
+
+    /// Whole-history search of one request file (runs off the main thread): the executions that contain `query` anywhere, newest first,
+    /// plus for each of them the first place where it was found (detail section, short snippet around the hit).
+    nonisolated static func search(url: URL, query: String) -> (entries: [HistoryEntry], hits: [String: HistoryHit]) {
+        guard let data = try? Data(contentsOf: url) else { return ([], [:]) }
+        var out: [HistoryEntry] = []; var hits: [String: HistoryHit] = [:]
+        for l in data.split(separator: 0x0A, omittingEmptySubsequences: true).reversed() {
+            guard let j = JSON.parse(Data(l)), let e = HistoryEntry(json: j), let h = e.firstHit(query) else { continue }
+            out.append(e); hits[e.id] = h
+        }
+        return (out, hits)
+    }
 
     func append(_ r: ExecResult) {
         guard !r.nodeID.isEmpty else {
-            log?(.warn, "execution of \"\(r.name)\" has no request id — not recorded in history"); return
+            log?(.warn, L("execution of \"%@\" has no request id — not recorded in history", "\(r.name)")); return
         }
         var line = HistoryEntry(result: r).toJSON().compactData(); line.append(0x0A)
         let url = file(r.nodeID)
@@ -148,9 +191,9 @@ final class HistoryStore: ObservableObject {
                 try line.write(to: url)
             }
             tick += 1
-            log?(.debug, "history: recorded \(r.method) \"\(r.name)\" → \(r.code), \(max(1, line.count / 1024)) KB → \(url.lastPathComponent)")
+            log?(.debug, L("history: recorded %@ \"%@\" → %@, %@ KB → %@", "\(r.method)", "\(r.name)", "\(r.code)", "\(max(1, line.count / 1024))", "\(url.lastPathComponent)"))
         } catch {
-            log?(.error, "cannot write history (\(url.path)): \(error.localizedDescription)")
+            log?(.error, L("cannot write history (%@): %@", "\(url.path)", "\(error.localizedDescription)"))
         }
     }
 
@@ -163,13 +206,13 @@ final class HistoryStore: ObservableObject {
         for l in lines.suffix(limit) {
             if let j = JSON.parse(Data(l)), let e = HistoryEntry(json: j) { out.append(e) } else { bad += 1 }
         }
-        if bad > 0 { log?(.warn, "history file \(url.lastPathComponent): \(bad) unreadable line(s) skipped") }
+        if bad > 0 { log?(.warn, L("history file %@: %@ unreadable line(s) skipped", "\(url.lastPathComponent)", "\(bad)")) }
         return (out.reversed(), lines.count)
     }
 
     func clear(_ nodeID: String) {
         try? FileManager.default.removeItem(at: file(nodeID)); tick += 1
-        log?(.info, "history cleared for request \(nodeID)")
+        log?(.info, L("history cleared for request %@", "\(nodeID)"))
     }
     /// Deletes the chosen executions of one request (their lines in its history file); unreadable lines are kept.
     func removeEntries(_ nodeID: String, ids: Set<String>) {
@@ -183,7 +226,7 @@ final class HistoryStore: ObservableObject {
         guard dropped > 0 else { return }
         if keep.isEmpty { try? FileManager.default.removeItem(at: url) } else { try? keep.write(to: url, options: .atomic) }
         tick += 1
-        log?(.info, "history: deleted \(dropped) execution(s) of request \(nodeID)")
+        log?(.info, L("history: deleted %@ execution(s) of request %@", "\(dropped)", "\(nodeID)"))
     }
     func remove(_ nodeIDs: [String]) {
         guard !nodeIDs.isEmpty else { return }
@@ -205,8 +248,8 @@ final class HistoryStore: ObservableObject {
                 try h.seekToEnd(); try h.write(contentsOf: line)
             } else { try line.write(to: url) }
             tick += 1
-            log?(.debug, "history: recorded run \(r.target) (\(r.requests) request(s), \(r.failed) failed)")
-        } catch { log?(.error, "cannot write run list (\(url.path)): \(error.localizedDescription)") }
+            log?(.debug, L("history: recorded run \"%@\" (%@ request(s), %@ failed)", "\(r.target)", "\(r.requests)", "\(r.failed)"))
+        } catch { log?(.error, L("cannot write run list (%@): %@", "\(url.path)", "\(error.localizedDescription)")) }
     }
     /// Newest first.
     func loadRuns(limit: Int = 200) -> (runs: [RunRecord], total: Int) {

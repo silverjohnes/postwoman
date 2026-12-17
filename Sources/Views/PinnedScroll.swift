@@ -164,6 +164,21 @@ struct ResultsList: View {
         })
         .onChange(of: results.isEmpty) { if results.isEmpty { pinned = follow } }       // a new run starts pinned
         .background(Color.secondary.opacity(0.06))
+        .overlay(alignment: .trailing) { errorMarks }
+    }
+
+    /// red ticks next to the scroll bar at the positions of failed results (every row has the same height → position = index / count)
+    private var errorMarks: some View {
+        GeometryReader { geo in
+            let n = max(results.count, 1)
+            ForEach(Array(results.enumerated().filter { $0.element.isFailed }), id: \.element.id) { item in
+                Rectangle().fill(Color.red)
+                    .frame(width: 5, height: 3)
+                    .position(x: geo.size.width - 3, y: geo.size.height * (CGFloat(item.offset) + 0.5) / CGFloat(n))
+            }
+        }
+        .frame(width: 6)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder private func row(_ r: ExecResult) -> some View {

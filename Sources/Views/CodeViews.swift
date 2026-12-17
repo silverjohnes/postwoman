@@ -317,31 +317,43 @@ struct FindBar: View {
 }
 
 /// Text of a result with a find field above it (⌘F focuses the field).
+/// onDemand (histories): the field is hidden until ⌘F is pressed in the text (`trigger` is bumped by the owner) or a search text is handed over in `seed`; Esc hides it again.
 struct FoundText: View {
     @EnvironmentObject var store: Store
     let text: String
     var syntax: Syntax = .http
+    var onDemand = false
+    var seed = ""
+    var trigger = 0
     @AppStorage("codeTheme") private var codeTheme = "default"
     @State private var q = ""
     @State private var idx = 0
     @State private var count = 0
+    @State private var barOpen = false
     @FocusState private var fieldFocus: Bool
 
     var body: some View {
         VStack(spacing: 4) {
-            FindBar(q: $q, idx: $idx, count: count, focus: $fieldFocus)
+            if barOpen || !onDemand { FindBar(q: $q, idx: $idx, count: count, focus: $fieldFocus) }
             CodeText(text: text, syntax: syntax, size: 12, find: q, findIndex: idx, onCount: { n in
                 count = n; if idx >= n { idx = 0 }
             }, theme: codeTheme)
         }
         .onChange(of: q) { idx = 0 }
         .onChange(of: store.focusFind) {
+            if onDemand { return }                       // histories: the owner decides which ⌘F goes where (trigger)
             // ⌘F inside the body editor belongs to the editor's own find field
             if store.bodyFinds > 0, NSApp.keyWindow?.firstResponder is CommentTextView { return }
             fieldFocus = true
         }
+        .onChange(of: trigger) { barOpen = true; DispatchQueue.main.async { fieldFocus = true } }
+        .onChange(of: seed, initial: true) { old, new in
+            if !new.isEmpty { q = new; barOpen = true }
+            else if !old.isEmpty { q = ""; if onDemand { barOpen = false } }
+        }
         .onAppear { store.findPanes += 1 }
         .onDisappear { store.findPanes -= 1 }
+        .onExitCommand { if onDemand { q = ""; barOpen = false } }
     }
 }
 

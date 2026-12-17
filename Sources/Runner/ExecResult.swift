@@ -17,6 +17,10 @@ struct ExecResult: Identifiable {
     var visual: String? = nil
     var visualData = "null"               // JSON handed to pm.getData() inside the page
     var visualError = ""
+    /// transport error or an HTTP error status (4xx/5xx)
+    var isRequestError: Bool { code == 0 || code >= 400 }
+    /// request error or at least one failed test/script error
+    var isFailed: Bool { isRequestError || !failures.isEmpty }
 }
 
 enum RunState { case idle, running, paused }
